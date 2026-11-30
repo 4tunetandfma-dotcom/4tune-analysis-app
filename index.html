@@ -1429,6 +1429,16 @@ body:has(.ad-screen[data-viewer-mode="graph"]){overscroll-behavior-y:none}
 .filming-guide .example strong{font-size:17px}
 .filming-guide .camera img{display:block;width:100%;border-radius:7px}
 
+.hr-view-switch{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;margin:12px 0;padding:4px;border:1px solid #d6e0eb;border-radius:12px;background:#f1f5f9}
+.hr-view-switch button{margin:0;padding:8px;min-height:40px;border:0;border-radius:8px;background:transparent;color:#24364c;font-weight:700;box-shadow:none}
+.hr-view-switch button[aria-pressed="true"]{background:#1565c0;color:#fff}
+.hr-race-table-scroll{max-width:100%;overflow-x:auto}
+.hr-race-table{width:100%;min-width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.hr-race-table th,.hr-race-table td{padding:10px 12px;border:1px solid #d6e0eb}
+.hr-race-table thead th{min-width:104px;background:#eef3f8;text-align:center}
+.hr-race-table thead th:first-child,.hr-race-table tbody th{min-width:100px;text-align:left;white-space:nowrap}
+.hr-race-table thead small{display:block;margin-top:3px;font-weight:400;overflow-wrap:anywhere}
+.hr-race-table td{text-align:right;white-space:nowrap}
 </style>
   </head>
   <body>
@@ -2571,6 +2581,7 @@ async function openRaceGraphs(mode="home",force=false) {
     else{if(!STATE.raceGraphData||force){result=await apiPost("getRaceGraphData",{},{force});STATE.raceGraphData=result.athletes||[];}result=result||{athletes:STATE.raceGraphData};}
     const previousMode=RACE_GRAPH_STATE.mode||"home";
     RACE_GRAPH_STATE.mode=coachMode?"coach":"home";
+    if(!coachMode&&!force)RACE_GRAPH_STATE.homeView="graph";
     RACE_GRAPH_STATE.warnings=result.warnings||[];
     RACE_GRAPH_STATE.athletes=result.athletes||[];
     if(previousMode!==RACE_GRAPH_STATE.mode){RACE_GRAPH_STATE.mainAthleteId="";RACE_GRAPH_STATE.comparisonAthleteId="";RACE_GRAPH_STATE.mainRaceId="";RACE_GRAPH_STATE.comparisonRaceId="";}
@@ -2681,6 +2692,20 @@ function homeRaceEntries_(){return (RACE_GRAPH_STATE.homeSlots||[]).map((slot,in
 function homeRaceEntryName_(e){return `データ${'①②③④⑤'[e.index]} ${e.athlete.athleteName}${coachRaceTime_(e.race)?' '+coachRaceTime_(e.race):''}`;}
 function setHomeRaceSlot_(index,key,value){const slot=RACE_GRAPH_STATE.homeSlots?.[index];if(!slot||!['athleteId','raceId','visible'].includes(key))return;slot[key]=value;if(key==='athleteId')slot.raceId='';renderRaceGraphScreen();}
 function setHomeRaceMetric_(key){if(COACH_RACE_METRICS.some(m=>m[0]===key)){RACE_GRAPH_STATE.homeMetric=key;renderRaceGraphScreen();}}
+function setHomeRaceView_(view){
+  RACE_GRAPH_STATE.homeView=view;
+  renderRaceGraphScreen();
+  $("#hrViewSwitch [aria-pressed='true']")?.focus({preventScroll:true});
+}
+function renderHomeRaceTable_(entries,key,labels,title,unit){
+  const columns=entries.map(entry=>new Map((entry.race.charts?.[key]||[]).map(point=>[point.label,point.value])));
+  const headings=entries.map(entry=>`<th scope="col"><span style="color:${entry.color}">●</span> ${escapeHtml(homeRaceEntryName_(entry))}<small>${escapeHtml(entry.race.raceName)}</small></th>`).join('');
+  const rows=labels.map(label=>`<tr><th scope="row">${escapeHtml(label)}</th>${columns.map(column=>{
+    const value=coachRaceNumber_(column.get(label));
+    return `<td>${Number.isFinite(value)?value.toFixed(2):'—'}</td>`;
+  }).join('')}</tr>`).join('');
+  return `<div class="hr-race-table-scroll" tabindex="0" role="region" aria-label="比較表・左右にスクロール"><table class="hr-race-table" aria-label="${title}（${unit}）"><thead><tr><th scope="col">地点・区間</th>${headings}</tr></thead><tbody>${rows}</tbody></table></div>`;
+}
 function toggleHomeRaceLegend_(){RACE_GRAPH_STATE.homeLegendOpen=!RACE_GRAPH_STATE.homeLegendOpen;renderRaceGraphScreen();}
 let homeRaceChartObserver_=null;
 function renderRaceGraphScreen(){
@@ -2691,21 +2716,23 @@ function renderRaceGraphScreen(){
  initializeHomeRaceSlots_();
  const athletes=RACE_GRAPH_STATE.athletes||[],entries=homeRaceEntries_(),metric=COACH_RACE_METRICS.find(m=>m[0]===RACE_GRAPH_STATE.homeMetric)||COACH_RACE_METRICS[5], [key,title,unit]=metric;
  RACE_GRAPH_STATE.homeMetric=key;
+ const showTable=RACE_GRAPH_STATE.homeView==='table';
  const labels=coachRaceLabels_(entries,key);
  $('#screen').innerHTML=`<div class="cr-screen hr-screen"><div class="cr-title"><h2>レース分析結果</h2><button class="secondary" type="button" onclick="openRaceGraphs('home',true)">更新</button></div>
  <div id="hrSettings" class="cr-settings"><details class="tc-options tc-athletes" ${RACE_GRAPH_STATE.homeOptionsOpen?'open':''} ontoggle="RACE_GRAPH_STATE.homeOptionsOpen=this.open"><summary><span><strong>レースデータの選択</strong><small>表示${entries.length}件 ／ 最大5件</small></span><span class="tc-arrow" aria-hidden="true">▼</span></summary><div class="tc-options-body"><p class="tc-hint">自分・フレンドのレースを最大5件比較できます。同じ選手の別レースも選べます。非表示にしても選択内容は保持します。</p>${!athletes.length?'<p class="tc-hint">表示できるレースデータがありません。</p>':''}<div class="cr-slot-list">${RACE_GRAPH_STATE.homeSlots.map((s,i)=>{
  const athlete=athletes.find(a=>a.athleteId===s.athleteId),races=athlete?.races||[],race=races.find(r=>r.raceId===s.raceId);
  return `<div class="race-graph-select-column"><div class="section-title"><strong style="color:${COACH_RACE_COLORS[i]}">● データ${'①②③④⑤'[i]}</strong><label style="display:flex;align-items:center;gap:6px"><input style="width:auto;min-height:auto" type="checkbox" ${s.visible?'checked':''} onchange="setHomeRaceSlot_(${i},'visible',this.checked)">表示</label></div><div class="field"><label for="homeRaceAthlete${i}">選手</label><select id="homeRaceAthlete${i}" onchange="setHomeRaceSlot_(${i},'athleteId',this.value)"><option value="">選手を選択</option>${athletes.map(a=>`<option value="${escapeHtml(a.athleteId)}" ${a.athleteId===s.athleteId?'selected':''}>${escapeHtml(a.athleteName)}${a.isFriend?'（フレンド）':''}</option>`).join('')}</select></div><div class="field"><label for="homeRace${i}">レース</label><select id="homeRace${i}" ${races.length?'':'disabled'} onchange="setHomeRaceSlot_(${i},'raceId',this.value)">${races.length?races.map(r=>`<option value="${escapeHtml(r.raceId)}" ${r.raceId===s.raceId?'selected':''}>${escapeHtml(r.raceName)}${coachRaceTime_(r)?' '+escapeHtml(coachRaceTime_(r)):''}</option>`).join(''):'<option value="">レースなし</option>'}</select></div>${race?.linkedAnalysisId?`<button type="button" class="secondary" data-linked-analysis="${escapeHtml(race.linkedAnalysisId)}">データ${'①②③④⑤'[i]}の動作分析を見る</button>`:''}</div>`;
  }).join('')}</div></div></details>${(RACE_GRAPH_STATE.warnings||[]).length?`<details class="tc-options"><summary><strong>確認事項 ${RACE_GRAPH_STATE.warnings.length}件</strong><span aria-hidden="true">▼</span></summary><div class="tc-options-body tc-hint">${RACE_GRAPH_STATE.warnings.map(escapeHtml).join('<br>')}</div></details>`:''}</div>
- <section class="cr-chart-panel" aria-label="${title}のグラフ"><div class="cr-scroll-hint" aria-hidden="true">↔ スワイプで切替</div><div class="cr-scroll-shell"><div id="hrMetricStrip" class="cr-metric-tabs" role="group" aria-label="比較項目・左右にスクロール">${COACH_RACE_METRICS.map(([value,label])=>`<button type="button" aria-pressed="${value===key}" onclick="setHomeRaceMetric_('${value}')">${label}</button>`).join('')}</div></div><h3>${title} <small>（${unit}）</small></h3>
- <div class="cr-legend-row"><div class="cr-scroll-shell ${RACE_GRAPH_STATE.homeLegendOpen?'cr-scroll-expanded':''}"><div id="hrLegendStrip" class="cr-legend ${RACE_GRAPH_STATE.homeLegendOpen?'cr-legend-expanded':''}" tabindex="0" aria-label="比較データ一覧・左右にスクロール">${entries.map(e=>`<span title="${escapeHtml(homeRaceEntryName_(e)+'｜'+e.race.raceName)}" style="color:${e.color}"><b>● ${escapeHtml(homeRaceEntryName_(e))}</b><small>${escapeHtml(e.race.raceName)}</small></span>`).join('')}</div></div><button class="cr-legend-toggle" type="button" aria-expanded="${!!RACE_GRAPH_STATE.homeLegendOpen}" aria-controls="hrLegendStrip" onclick="toggleHomeRaceLegend_()">${RACE_GRAPH_STATE.homeLegendOpen?'閉じる ▴':'一覧 ▾'}</button></div>
- <div id="hrChartViewport" class="cr-chart-viewport cr-lines">${!entries.length?'<p class="cr-empty">レースデータを選び、「表示」にチェックを入れてください。</p>':!labels.length?'<p class="cr-empty">この項目のデータがありません。</p>':`<canvas class="race-chart-canvas" data-home-race-chart="${key}" data-unit="${unit}" role="img" aria-label="${title}：${escapeHtml(entries.map(e=>homeRaceEntryName_(e)+'｜'+e.race.raceName).join('、'))}"></canvas>`}</div></section></div>`;
+ <section class="cr-chart-panel" aria-label="${title}の比較"><div class="cr-scroll-hint" aria-hidden="true">↔ スワイプで切替</div><div class="cr-scroll-shell"><div id="hrMetricStrip" class="cr-metric-tabs" role="group" aria-label="比較項目・左右にスクロール">${COACH_RACE_METRICS.map(([value,label])=>`<button type="button" aria-pressed="${value===key}" onclick="setHomeRaceMetric_('${value}')">${label}</button>`).join('')}</div></div>
+ <div id="hrViewSwitch" class="hr-view-switch" role="group" aria-label="表示形式"><button type="button" aria-pressed="${!showTable}" onclick="setHomeRaceView_('graph')">グラフ</button><button type="button" aria-pressed="${showTable}" onclick="setHomeRaceView_('table')">表</button></div><h3>${title} <small>（${unit}）</small></h3>
+ ${showTable?'':`<div class="cr-legend-row"><div class="cr-scroll-shell ${RACE_GRAPH_STATE.homeLegendOpen?'cr-scroll-expanded':''}"><div id="hrLegendStrip" class="cr-legend ${RACE_GRAPH_STATE.homeLegendOpen?'cr-legend-expanded':''}" tabindex="0" aria-label="比較データ一覧・左右にスクロール">${entries.map(e=>`<span title="${escapeHtml(homeRaceEntryName_(e)+'｜'+e.race.raceName)}" style="color:${e.color}"><b>● ${escapeHtml(homeRaceEntryName_(e))}</b><small>${escapeHtml(e.race.raceName)}</small></span>`).join('')}</div></div><button class="cr-legend-toggle" type="button" aria-expanded="${!!RACE_GRAPH_STATE.homeLegendOpen}" aria-controls="hrLegendStrip" onclick="toggleHomeRaceLegend_()">${RACE_GRAPH_STATE.homeLegendOpen?'閉じる ▴':'一覧 ▾'}</button></div>`}
+ <div id="hrChartViewport" class="${showTable?'hr-table-viewport':'cr-chart-viewport cr-lines'}">${!entries.length?'<p class="cr-empty">レースデータを選び、「表示」にチェックを入れてください。</p>':!labels.length?'<p class="cr-empty">この項目のデータがありません。</p>':showTable?renderHomeRaceTable_(entries,key,labels,title,unit):`<canvas class="race-chart-canvas" data-home-race-chart="${key}" data-unit="${unit}" role="img" aria-label="${title}：${escapeHtml(entries.map(e=>homeRaceEntryName_(e)+'｜'+e.race.raceName).join('、'))}"></canvas>`}</div></section></div>`;
  $$('[data-linked-analysis]').forEach(button=>button.addEventListener('click',()=>openRaceLinkedAnalysis_(button.dataset.linkedAnalysis)));
  const settings=$('#hrSettings');if(settings)settings.scrollTop=settingsScroll;
  const strip=$('#hrMetricStrip');if(strip){strip.scrollLeft=metricScroll;const active=strip.querySelector?.('[aria-pressed="true"]');if(active){if(active.offsetLeft<strip.scrollLeft)strip.scrollLeft=active.offsetLeft;else if(active.offsetLeft+active.offsetWidth>strip.scrollLeft+strip.clientWidth)strip.scrollLeft=active.offsetLeft+active.offsetWidth-strip.clientWidth;}}
  const legend=$('#hrLegendStrip');if(legend&&!RACE_GRAPH_STATE.homeLegendOpen)legend.scrollLeft=legendScroll;
- const viewport=$('#hrChartViewport');if(viewport&&typeof ResizeObserver!=='undefined'){homeRaceChartObserver_=new ResizeObserver(()=>{if(!viewport.isConnected){homeRaceChartObserver_?.disconnect();return;}drawHomeRaceCanvases_();});homeRaceChartObserver_.observe(viewport);}
- window.requestAnimationFrame(drawHomeRaceCanvases_);
+ const viewport=$('#hrChartViewport');if(!showTable&&viewport&&typeof ResizeObserver!=='undefined'){homeRaceChartObserver_=new ResizeObserver(()=>{if(!viewport.isConnected){homeRaceChartObserver_?.disconnect();return;}drawHomeRaceCanvases_();});homeRaceChartObserver_.observe(viewport);}
+ if(!showTable)window.requestAnimationFrame(drawHomeRaceCanvases_);
 }
 function drawHomeRaceCanvases_(){const entries=homeRaceEntries_();$$('[data-home-race-chart]').forEach(canvas=>drawRaceLineChart_(canvas,[],[],canvas.dataset.unit,entries.map(e=>({series:e.race.charts?.[canvas.dataset.homeRaceChart]||[],color:e.color}))));}
 window.addEventListener('resize',()=>{if(RACE_GRAPH_STATE.mode!=='coach'&&$('[data-home-race-chart]'))drawHomeRaceCanvases_();});
